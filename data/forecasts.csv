@@ -1,0 +1,3 @@
+forecast_id,lottery,series,date,draw_time,status,picks,trained_until,emitted_at,result,hit,rank,resolved_at
+tachira_2026-12-08_22:10_A,tachira,A,2026-12-08,22:10,chance,142|149|249|146|182,2026-12-08 16:45,2026-12-08T19:31:51-04:00,,,,
+tachira_2026-12-08_22:10_B,tachira,B,2026-12-08,22:10,chance,133|363|166|163|233,2026-12-08 16:45,2026-12-08T19:31:51-04:00,,,,
