@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+.env
+.streamlit/secrets.toml
+# Local-only: pins the dev port to 8502; Streamlit Community Cloud manages its own server settings.
+.streamlit/config.toml
+.DS_Store
