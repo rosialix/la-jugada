@@ -46,6 +46,12 @@ FIELDS = [
     "forecast_id", "lottery", "series", "date", "draw_time", "status",
     "picks", "trained_until", "emitted_at", "result", "hit", "rank", "resolved_at",
 ]
+SIMULATION_FILE = FORECASTS_FILE.with_name("simulation.csv")
+SIMULATION_START = "2026-02-02"
+SIMULATION_FIELDS = [
+    "forecast_id", "lottery", "series", "date", "draw_time", "status",
+    "picks", "result", "hit", "rank",
+]
 
 
 class LateEmissionError(Exception):
@@ -207,6 +213,41 @@ def summary(log=None):
     return pd.DataFrame(rows, columns=["lottery", "series", "status", "hits", "draws", "rate_%", "p_value"])
 
 
+def simulate(start, history=None):
+    """Replay every draw from `start` on: Top N trained only on the draws before it.
+
+    Same model and protocol as emit(), but after the fact, so it is kept in its
+    own file and never mixed with the live log: the model design was chosen after
+    seeing this history, so a simulated hit rate is an optimistic estimate.
+    """
+    history = load() if history is None else history
+    status = load_status()
+    rows = []
+    for (lottery, series), g in history.groupby(["lottery", "series"]):
+        g = g.sort_values(["date", "draw_time"]).reset_index(drop=True)
+        for i in g.index[g["date"] >= pd.Timestamp(start)]:
+            draw = g.loc[i]
+            p = fit(g.iloc[:i])[METHOD]
+            picks = [f"{n:03d}" for n in np.argsort(-p, kind="stable")[:TOP_N]]
+            hit = draw["number"] in picks
+            rows.append({
+                "forecast_id": f"{lottery}_{draw['date']:%Y-%m-%d}_{draw['draw_time']}_{series}",
+                "lottery": lottery,
+                "series": series,
+                "date": f"{draw['date']:%Y-%m-%d}",
+                "draw_time": draw["draw_time"],
+                "status": status.get((lottery, series), "unknown"),
+                "picks": "|".join(picks),
+                "result": draw["number"],
+                "hit": "1" if hit else "0",
+                "rank": str(picks.index(draw["number"]) + 1) if hit else "",
+            })
+    df = pd.DataFrame(rows, columns=SIMULATION_FIELDS).sort_values(["date", "draw_time", "lottery", "series"])
+    SIMULATION_FILE.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(SIMULATION_FILE, index=False)
+    return df
+
+
 def run(now=None):
     now = now or datetime.now(TZ)
     history = load()
@@ -220,10 +261,16 @@ def run(now=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Live forecast log")
-    parser.add_argument("command", choices=("run", "summary"))
+    parser.add_argument("command", choices=("run", "summary", "simulate"))
+    parser.add_argument("--start", default=SIMULATION_START, help="first simulated day (simulate only)")
     args = parser.parse_args(argv)
     if args.command == "run":
         return run()
+    if args.command == "simulate":
+        df = simulate(args.start)
+        print(f"simulated draws from {args.start}: {len(df)} · saved: {SIMULATION_FILE}")
+        print(summary(df.to_dict("index")).to_string(index=False))
+        return 0
     print(summary().to_string(index=False))
     return 0
 

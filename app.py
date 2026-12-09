@@ -209,6 +209,20 @@ def load_logged(mtime):
     return tracking.read_log()
 
 
+def hit_row(r, with_status=False):
+    """One row of a hit-rate table, worded so it reads without explanation."""
+    expected = r["draws"] * TOP_N / 1000
+    row = {"Serie": f"{LOTTERY_LABELS[r['lottery']]} {r['series']}"}
+    if with_status:
+        row["Estado"] = {"validated": "Validada", "watch": "En observación"}.get(r["status"], NO_EDGE_TEXT)
+    row["Sorteos jugados"] = str(r["draws"])
+    row["Aciertos"] = str(r["hits"])
+    row["Esperados por azar"] = f"{expected:.1f}"
+    row["Frecuencia"] = f"1 cada {r['draws'] / r['hits']:.0f} sorteos" if r["hits"] else "ninguno aún"
+    row["Contra el azar"] = f"{r['hits'] / expected:.1f} veces"
+    return row
+
+
 def render_live_record(logged):
     st.markdown("**Aciertos en vivo** (pronósticos registrados antes de cada sorteo)")
     table = tracking.summary(logged)
@@ -219,16 +233,34 @@ def render_live_record(logged):
             "El registro empezó el 08/12/2026 y se llena solo después de cada sorteo."
         )
         return
-    rows = [
-        {
-            "Serie": f"{LOTTERY_LABELS[r['lottery']]} {r['series']}",
-            "Aciertos": f"{r['hits']} de {r['draws']}",
-            "Tasa": f"{r['rate_%']:.2f} %",
-            "Azar": f"{TOP_N / 10:.1f} %",
-        }
-        for r in table.to_dict("records")
-    ]
+    rows = [hit_row(r) for r in table.to_dict("records")]
     st.table(pd.DataFrame(rows).set_index("Serie"))
+
+
+@st.cache_data(show_spinner=False)
+def load_simulation(mtime):
+    return pd.read_csv(tracking.SIMULATION_FILE, dtype=str, keep_default_na=False)
+
+
+def render_simulation():
+    if not tracking.SIMULATION_FILE.exists():
+        return
+    sim = load_simulation(tracking.SIMULATION_FILE.stat().st_mtime)
+    if sim.empty:
+        return
+    first = datetime.strptime(sim["date"].min(), "%Y-%m-%d")
+    st.markdown(f"**Simulación desde el {first:%d/%m/%Y}** (pronósticos recalculados después, no en vivo)")
+    table = tracking.summary(sim.to_dict("index"))
+    rows = [hit_row(r, with_status=True) for r in table.to_dict("records")]
+    st.table(pd.DataFrame(rows).set_index("Serie"))
+    st.caption(
+        f"Acierto = el triple que salió estaba entre los {TOP_N} pronosticados para ese sorteo. "
+        f"Eligiendo {TOP_N} triples al azar se acierta 1 de cada {1000 // TOP_N} sorteos. "
+        "«Contra el azar»: 1.0 es igual que el azar, 2.0 el doble, menos de 1.0 es peor.  \n"
+        "Cada sorteo se pronosticó solo con los resultados anteriores, pero el modelo se diseñó "
+        "viendo este mismo historial: tómalo como una estimación optimista. "
+        "Se regenera con `python3 tracking.py simulate`."
+    )
 
 
 def main() -> None:
@@ -284,6 +316,7 @@ def main() -> None:
     )
 
     render_live_record(logged)
+    render_simulation()
 
 
 if __name__ == "__main__":
