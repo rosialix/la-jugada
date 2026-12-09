@@ -15,6 +15,8 @@ Methods:
   shape     reweights numbers by how often their shape (distinct / pair /
             triple digits) came out, versus theory
   digits    product of smoothed digit frequencies per position
+Both weight each training draw by recency (half-life HALF_LIFE_DAYS), chosen on
+draws before 2026-02-02 and confirmed on the draws after.
   combined  digits x shape
 
 Metrics, per method, against the uniform control:
@@ -38,6 +40,7 @@ from scipy import stats
 from randomness import POSITIONS, load
 
 TRAIN_MONTHS = 12
+HALF_LIFE_DAYS = 180.0  # a draw this old weighs half as much as the latest one
 DIGIT_SMOOTHING = 20.0  # pseudo-counts per digit: shrinks small samples toward 10%
 TOP_NS = (10, 50, 100)
 TOP_TERMINALS = 10
@@ -55,13 +58,16 @@ REPORT_FILE = Path(__file__).resolve().parent / "data" / "validation_report.csv"
 def fit(train):
     """Return the probability vector over 000-999 for every method."""
     numbers = train["value"].to_numpy()
+    # Recent draws count more: the digit and shape biases drift over time.
+    age_days = (train["date"].max() - train["date"]).dt.days.to_numpy()
+    weights = 0.5 ** (age_days / HALF_LIFE_DAYS)
     digit_probs = []
     for i in range(3):
-        counts = np.bincount(ALL_DIGITS[numbers, i], minlength=10) + DIGIT_SMOOTHING
+        counts = np.bincount(ALL_DIGITS[numbers, i], weights=weights, minlength=10) + DIGIT_SMOOTHING
         digit_probs.append(counts / counts.sum())
     digit_p = digit_probs[0][ALL_DIGITS[:, 0]] * digit_probs[1][ALL_DIGITS[:, 1]] * digit_probs[2][ALL_DIGITS[:, 2]]
 
-    shape_counts = np.bincount(SHAPE_INDEX[numbers], minlength=3)
+    shape_counts = np.bincount(SHAPE_INDEX[numbers], weights=weights, minlength=3)
     # Shrink toward theory with a theory-shaped prior of 100 draws.
     shape_share = (shape_counts + 100 * SHAPE_THEORY) / (shape_counts.sum() + 100)
     shape_weight = (shape_share / SHAPE_THEORY)[SHAPE_INDEX]
